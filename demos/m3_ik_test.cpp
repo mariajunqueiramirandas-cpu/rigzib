@@ -3,10 +3,12 @@
 #include "../src/ik.h"
 #include "../src/render.h"
 #include <cstdio>
+#include <sys/stat.h>
 
 using namespace rz;
 
 int main() {
+    mkdir("out", 0755);
     Proportions pr;
     Skeleton sk = buildBiped(pr);
     SkinnedMesh sm = generateBaselineHumanoid(sk, pr);

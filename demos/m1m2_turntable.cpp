@@ -3,6 +3,7 @@
 #include "../src/meshgen.h"
 #include "../src/render.h"
 #include <cstdio>
+#include <sys/stat.h>
 #include <string>
 
 using namespace rz;
@@ -22,6 +23,7 @@ static void renderFrame(const SkinnedMesh& sm, const SkinContext& ctx, const Ske
 }
 
 int main() {
+    mkdir("out", 0755);
     // three proportion variants: default, bulky big-head, skinny long-limb
     Proportions variants[3];
     variants[0] = Proportions{};
