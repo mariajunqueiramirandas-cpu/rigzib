@@ -43,8 +43,12 @@ Benchmark (`demos/m5_bench`): vertex pairs across the two intersecting parts tha
 |---|---|---|---|
 | shoulder.L | 90° | 11.3 mm | 0.6 mm (**~18x better**) |
 | shoulder.L | 120° | 13.6 mm | 0.8 mm |
-| hip.L | 90° | 111.4 mm | 35.4 mm (**~3-10x better**) |
-| hip.L | 120° | 144.1 mm | 48.5 mm |
+| hip.L | 90° | 111.4 mm | 48.6 mm (**~2-6x better**; residual dominated by crease compression) |
+| hip.L | 120° | 144.1 mm | 65.1 mm |
+
+Hip numbers include the continuous-boundary blending fix: coherence zones lerp toward
+original weights at zone edges so overlapping hip zones don't snap — continuity costs
+some divergence magnitude in exchange for an artifact-free field.
 
 **The hinge finding**: at hinge joints (elbow, knee) weight coherence *hurts* — and
 it should. Ball joints (shoulder, hip) are embedded in muscle mass that redistributes
