@@ -129,7 +129,7 @@ inline void polygonizeField(const BodyField& field, float cellSize, Mesh& out,
         const Vec3& b = out.verts[out.tris[t + 1]];
         const Vec3& c = out.verts[out.tris[t + 2]];
         Vec3 gn = (b - a).cross(c - a);
-        Vec3 fg = field.grad((a + b + c) * (1.0f / 3.0f));
+        Vec3 fg = out.normals[out.tris[t]] + out.normals[out.tris[t + 1]] + out.normals[out.tris[t + 2]];
         if (gn.dot(fg) < 0.0f) std::swap(out.tris[t + 1], out.tris[t + 2]);
     }
 }
