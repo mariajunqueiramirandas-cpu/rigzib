@@ -27,7 +27,10 @@ inline float coherentWeight(const Vec3& p, const Vec3& jointPos,
     return w * w * (3 - 2 * w);  // smoothstep-shaped
 }
 
-// recompute weights inside every junction zone as a pure function of position
+// recompute weights inside junction zones as a pure positional field.
+// Two passes: gather claims from all zones against the ORIGINAL weights
+// (so overlapping zones, e.g. both hips at the pelvis center, compose
+// symmetrically), then write final influences once.
 inline void applyWeightCoherence(SkinnedMesh& sm, const Skeleton& sk,
                                  const std::vector<JunctionSpec>& specs) {
     struct Zone {
@@ -40,60 +43,112 @@ inline void applyWeightCoherence(SkinnedMesh& sm, const Skeleton& sk,
         Zone z;
         z.pos = restPosition(sk, s.joint);
         int child = -1;
-        // child bone = the joint's first child in the skeleton (limb direction)
         for (size_t i = 0; i < sk.joints.size(); i++)
             if (sk.joints[i].parent == s.joint) { child = (int)i; break; }
         if (child < 0) continue;
         z.childDir = (restPosition(sk, child) - z.pos).normalized();
-        int par = s.parentBone;
-        z.parentDir = (restPosition(sk, par) - z.pos).normalized();
+        z.parentDir = (restPosition(sk, s.parentBone) - z.pos).normalized();
         z.joint = s.joint;
-        z.parent = par;
+        z.parent = s.parentBone;
         z.R = s.radius;
         zones.push_back(z);
     }
 
+    // snapshot original weights — zone composition must not see its own rewrites
+    std::vector<SkinWeights::Influences> orig = sm.skin.perVert;
+
     for (size_t v = 0; v < sm.mesh.verts.size(); v++) {
-        for (const auto& z : zones) {
-            Vec3 p = sm.mesh.verts[v];
-            if ((p - z.pos).len() > z.R * 1.3f) continue;  // junction zone only
-            // is this vertex influenced by the joint or its parent bone at all?
-            auto& inf = sm.skin.perVert[v];
+        Vec3 p = sm.mesh.verts[v];
+
+        // gather claims: every zone this vertex falls inside, with enforcement
+        // fading at the zone boundary so untouched neighbors stay continuous
+        struct Claim { int zi; float wChild; float enforce; };
+        std::vector<Claim> claims;
+        const auto& inf = orig[v];
+        for (size_t zi = 0; zi < zones.size(); zi++) {
+            const Zone& z = zones[zi];
+            float dist = (p - z.pos).len();
+            if (dist > z.R * 1.3f) continue;
+            // scope: only vertices already influenced by the junction's bone pair.
+            // Pulling uninvolved surface (e.g. torso at the shoulder) into the
+            // field spreads shear into it — benchmark-verified regression.
             bool relevant = false;
             for (int i = 0; i < 4; i++)
                 if (inf.bone[i] == z.joint || inf.bone[i] == z.parent) relevant = true;
             if (!relevant) continue;
-
+            float enforce = 1.0f - smoothstepf(z.R, z.R * 1.3f, dist);
             float wChild = coherentWeight(p, z.pos, z.childDir, z.parentDir, z.R);
-            float enforce = 1.0f;
-            // existing child fraction
-            float curChild = 0, curParent = 0, otherW = 0;
-            int otherBone[4] = {-1, -1, -1, -1};
-            float otherWt[4] = {0, 0, 0, 0};
-            int nOther = 0;
-            for (int i = 0; i < 4; i++) {
-                if (inf.bone[i] == z.joint) curChild += inf.weight[i];
-                else if (inf.bone[i] == z.parent) curParent += inf.weight[i];
-                else if (inf.bone[i] >= 0) {
-                    otherW += inf.weight[i];
-                    if (nOther < 4) { otherBone[nOther] = inf.bone[i]; otherWt[nOther] = inf.weight[i]; nOther++; }
+            claims.push_back({(int)zi, wChild, enforce});
+        }
+        if (claims.empty()) continue;
+
+        if (claims.size() == 1) {
+            const Zone& z = zones[claims[0].zi];
+            float wChild = claims[0].wChild;
+            float enforce = claims[0].enforce;
+
+            // blend positional child fraction with the original child fraction
+            // near the boundary
+            float origChild = 0;
+            for (int i = 0; i < 4; i++) if (inf.bone[i] == z.joint) origChild += inf.weight[i];
+            float childW = lerpf(origChild, wChild, enforce);
+            float proximalW = 1.0f - childW;
+
+            // distribute proximal weight across the original non-child bones
+            // in proportion to their original weights; fall back to the parent
+            // bone when the vertex had no proximal influences at all
+            float origProxTotal = 0;
+            for (int i = 0; i < 4; i++)
+                if (inf.bone[i] >= 0 && inf.bone[i] != z.joint) origProxTotal += inf.weight[i];
+
+            SkinWeights::Influences out;
+            int slot = 0;
+            if (childW > 1e-4f) { out.bone[slot] = z.joint; out.weight[slot] = childW; slot++; }
+            if (origProxTotal > 1e-5f) {
+                for (int i = 0; i < 4 && slot < 4; i++) {
+                    if (inf.bone[i] < 0 || inf.bone[i] == z.joint) continue;
+                    float share = proximalW * (inf.weight[i] / origProxTotal);
+                    if (share > 1e-4f) { out.bone[slot] = inf.bone[i]; out.weight[slot] = share; slot++; }
+                }
+            } else if (proximalW > 1e-4f && slot < 4) {
+                out.bone[slot] = z.parent; out.weight[slot] = proximalW; slot++;
+            }
+            sm.skin.perVert[v] = out;
+        } else {
+            // multi-zone compose (pelvis center claimed by both hips):
+            // independent positional child fractions, symmetric by construction
+            float childW[2] = {0, 0};
+            int childBone[2] = {-1, -1};
+            int parentBone = zones[claims[0].zi].parent;
+            float w0 = claims[0].wChild, w1 = claims[1].wChild;
+            childW[0] = w0 * (1.0f - w1);
+            childW[1] = w1 * (1.0f - w0);
+            float proximalW = (1.0f - w0) * (1.0f - w1);
+            childBone[0] = zones[claims[0].zi].joint;
+            childBone[1] = zones[claims[1].zi].joint;
+
+            SkinWeights::Influences out;
+            int slot = 0;
+            for (int k = 0; k < 2 && slot < 4; k++)
+                if (childW[k] > 1e-4f) { out.bone[slot] = childBone[k]; out.weight[slot] = childW[k]; slot++; }
+            // proximal remainder to the shared parent chain, distributed by
+            // original proportions of any non-child bones
+            float origProxTotal = 0;
+            for (int i = 0; i < 4; i++)
+                if (inf.bone[i] >= 0 && inf.bone[i] != childBone[0] && inf.bone[i] != childBone[1])
+                    origProxTotal += inf.weight[i];
+            bool any = false;
+            if (origProxTotal > 1e-5f) {
+                for (int i = 0; i < 4 && slot < 4; i++) {
+                    if (inf.bone[i] < 0 || inf.bone[i] == childBone[0] || inf.bone[i] == childBone[1]) continue;
+                    float share = proximalW * (inf.weight[i] / origProxTotal);
+                    if (share > 1e-4f) { out.bone[slot] = inf.bone[i]; out.weight[slot] = share; slot++; any = true; }
                 }
             }
-            float pairTotal = curChild + curParent;
-            float wantChild = pairTotal * wChild;
-            float wantParent = pairTotal * (1.0f - wChild);
-            float newChild = lerpf(curChild, wantChild, enforce);
-            float newParent = lerpf(curParent, wantParent, enforce);
-
-            // rewrite influences
-            inf = SkinWeights::Influences{};
-            int slot = 0;
-            if (newChild > 1e-4f) { inf.bone[slot] = z.joint; inf.weight[slot] = newChild; slot++; }
-            if (newParent > 1e-4f) { inf.bone[slot] = z.parent; inf.weight[slot] = newParent; slot++; }
-            for (int k = 0; k < nOther && slot < 4; k++, slot++) {
-                inf.bone[slot] = otherBone[k];
-                inf.weight[slot] = otherWt[k];
+            if (!any && proximalW > 1e-4f && slot < 4) {
+                out.bone[slot] = parentBone; out.weight[slot] = proximalW; slot++;
             }
+            sm.skin.perVert[v] = out;
         }
     }
     sm.skin.normalize();
