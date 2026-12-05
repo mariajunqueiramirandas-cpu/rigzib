@@ -60,8 +60,8 @@ inline void applyIdle(const Skeleton& sk, Pose& pose, IdleState& st, float dt,
         float el = noise1(t * 2.3f + seed * 13.0f) * 0.3f;
         st.lookTarget = {std::sin(az) * 2.0f, hipY * 0.9f + el, std::cos(az) * 2.0f + 1.0f};
     }
-    solveLookAt(sk, pose, neck, st.lookTarget, {0, 1, 0}, 0.4f);
-    solveLookAt(sk, pose, head, st.lookTarget, {0, 1, 0}, 0.5f);
+    solveLookAt(sk, pose, neck, st.lookTarget, {0, 0, 1}, 0.4f);
+    solveLookAt(sk, pose, head, st.lookTarget, {0, 0, 1}, 0.5f);
 
     // ---- arms: relaxed at sides with micro-sway following breathing
     int uarmL = sk.find("upperarm.L"), uarmR = sk.find("upperarm.R");

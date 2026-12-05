@@ -54,12 +54,22 @@ inline bool solveTwoBone(const Skeleton& sk, Pose& pose, int ja, int jb, int jc,
     float curAngle = std::acos(clampf(ba.dot(bc), -1.0f, 1.0f));
     float diff = wantAngle - curAngle;
     if (std::abs(diff) > 1e-4f) {
-        // hinge axis perpendicular to the leg plane; sign chosen to increase flexion
+        // hinge axis perpendicular to the leg plane. The correct rotation sign
+        // depends on the current chain configuration, so test both and keep
+        // whichever lands the end effector closer to the target.
         Vec3 hinge = (c - b).cross(b - a);
         if (hinge.len() < 1e-6f) hinge = (pole - b).cross(b - a);
         hinge = hinge.normalized();
-        Quat q3 = Quat::axisAngle(hinge, -diff);
-        applyWorldRotation(sk, pose, world, jb, q3);
+
+        Pose posePlus = pose, poseMinus = pose;
+        applyWorldRotation(sk, posePlus, world, jb, Quat::axisAngle(hinge, diff));
+        applyWorldRotation(sk, poseMinus, world, jb, Quat::axisAngle(hinge, -diff));
+        std::vector<Transform> wp, wm;
+        forwardKinematics(sk, posePlus, wp);
+        forwardKinematics(sk, poseMinus, wm);
+        float dp = (wp[jc].pos - target).len();
+        float dm = (wm[jc].pos - target).len();
+        pose = dp <= dm ? posePlus : poseMinus;
     }
 
     forwardKinematics(sk, pose, world);
