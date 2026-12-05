@@ -9,6 +9,7 @@
 using namespace rz;
 
 int main() {
+    mkdir("out", 0755);
     mkdir("out/walk", 0755);
     Proportions pr;
     Skeleton sk = buildBiped(pr);

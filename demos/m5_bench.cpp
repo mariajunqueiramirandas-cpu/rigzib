@@ -75,6 +75,7 @@ struct Battery {
 };
 
 int main() {
+    mkdir("out", 0755);
     mkdir("out/m5", 0755);
     Proportions pr;
     Skeleton sk = buildBiped(pr);

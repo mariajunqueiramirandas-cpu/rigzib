@@ -18,6 +18,7 @@ static void emit(Framebuffer& fb) {
 }
 
 int main() {
+    mkdir("out", 0755);
     mkdir("out/show", 0755);
     Framebuffer fb(640, 640);
 
