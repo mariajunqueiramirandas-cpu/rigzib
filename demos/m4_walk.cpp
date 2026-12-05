@@ -30,7 +30,7 @@ int main() {
     for (int f = 0; f < frames; f++) {
         // reset pose each frame (gait application is not incremental-safe for arms/spine)
         pose = Pose::rest(sk);
-        GaitResult g = gait.update(dt, hipHW, pr.height * 0.045f);
+        GaitResult g = gait.update(dt, hipHW, pr.height * 0.045f, hipY - pr.height * 0.045f);
         applyGait(sk, pose, g, hipY);
 
         SkinContext ctx = makeSkinContext(sk, pose);

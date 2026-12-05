@@ -68,7 +68,7 @@ int main() {
         // follow camera
         for (int f = 0; f < 105; f++) {
             pose = Pose::rest(sk);
-            GaitResult g = gait.update(dt, hipHW, 0);
+            GaitResult g = gait.update(dt, hipHW, pr.height * 0.045f, hipY - pr.height * 0.045f);
             applyGait(sk, pose, g, hipY);
             SkinContext ctx = makeSkinContext(sk, pose);
             Mesh posed;
@@ -88,7 +88,7 @@ int main() {
         gait.params.noiseSeed = 3;
         for (int f = 0; f < 105; f++) {
             pose = Pose::rest(sk);
-            GaitResult g = gait.update(dt, hipHW, 0);
+            GaitResult g = gait.update(dt, hipHW, pr.height * 0.045f, hipY - pr.height * 0.045f);
             applyGait(sk, pose, g, hipY);
             SkinContext ctx = makeSkinContext(sk, pose);
             Mesh posed;

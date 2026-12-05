@@ -47,7 +47,7 @@ inline void applyIdle(const Skeleton& sk, Pose& pose, IdleState& st, float dt,
     // legs: IK to fixed planted feet so the body sway reads as weight shifting
     int thighL = sk.find("thigh.L"), shinL = sk.find("shin.L"), footL = sk.find("foot.L");
     int thighR = sk.find("thigh.R"), shinR = sk.find("shin.R"), footR = sk.find("foot.R");
-    Vec3 plantL{hipHW, 0.045f, 0}, plantR{-hipHW, 0.045f, 0};
+    Vec3 plantL{hipHW, hipY * 0.087f, 0}, plantR{-hipHW, hipY * 0.087f, 0};  // ankle at rest ankle height (ankleH/legLen ratio)
     solveTwoBone(sk, pose, thighL, shinL, footL, plantL, plantL + Vec3{0.3f, 0, 1.0f});
     solveTwoBone(sk, pose, thighR, shinR, footR, plantR, plantR + Vec3{-0.3f, 0, 1.0f});
     solveFootFlat(sk, pose, footL);

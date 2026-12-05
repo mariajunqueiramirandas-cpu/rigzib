@@ -44,21 +44,25 @@ struct GaitResult {
     float torsoYaw;            // counter-rotation for spine
     float armSwingL, armSwingR; // radians forward/back
     float torsoPitch;
+    float ankleH = 0.08f;      // ankle joint height above ground (from skeleton build)
+    float legBoneLen = 0.85f;  // hip-to-ankle bone length, for crouch math
+    float strideLen = 0.6f;
 };
 
 struct Gait {
     GaitParams params;
     GaitState state;
 
-    // evaluate one timestep. hipHalfWidth: lateral foot spacing. legLen: for scaling.
-    GaitResult update(float dt, float hipHalfWidth, float ankleHeight) {
+    // evaluate one timestep. hipHalfWidth: lateral foot spacing.
+    GaitResult update(float dt, float hipHalfWidth, float ankleHeight, float legBoneLen = 0.85f) {
         GaitParams& gp = params;
         GaitState& st = state;
         st.time += dt;
 
         if (!st.initialized) {
-            st.left.plant = {hipHalfWidth, 0, 0};
-            st.right.plant = {-hipHalfWidth, 0, 0};
+            // staggered start: feet already offset, so the first step triggers early
+            st.left.plant = {hipHalfWidth, 0, params.strideLen * 0.2f};
+            st.right.plant = {-hipHalfWidth, 0, -params.strideLen * 0.2f};
             st.initialized = true;
         }
 
@@ -139,6 +143,9 @@ struct Gait {
         // knee poles: forward and slightly outward
         res.poleL = res.pelvisPos + Vec3{hipHalfWidth * 1.5f, 0, 1.0f};
         res.poleR = res.pelvisPos + Vec3{-hipHalfWidth * 1.5f, 0, 1.0f};
+        res.ankleH = ankleHeight;
+        res.legBoneLen = legBoneLen;
+        res.strideLen = gp.strideLen;
 
         return res;
     }
@@ -146,15 +153,20 @@ struct Gait {
 
 // apply a gait frame to a biped pose. hipY is the rest pelvis height.
 inline void applyGait(const Skeleton& sk, Pose& pose, const GaitResult& g, float restHipY) {
+    // sustained crouch: with feet strideLen apart, the hip-to-ankle diagonal
+    // exceeds the leg length unless the pelvis lowers. v = sqrt(L^2 - h^2).
+    float halfStride = g.strideLen * 0.5f;
+    float v = std::sqrt(std::max(g.legBoneLen * g.legBoneLen - halfStride * halfStride, 0.01f));
+    float crouch = g.legBoneLen - v;   // how much below rest hip height the pelvis must sit
+    pose.rootPos = {g.pelvisPos.x, g.pelvisDrop - crouch, g.pelvisPos.z};  // rootPos is a delta: rest pose already places the pelvis at hip height
     (void)restHipY;
-    pose.rootPos = {g.pelvisPos.x, g.pelvisDrop, g.pelvisPos.z};  // rootPos is a delta: rest pose already places the pelvis at hip height
 
     int thighL = sk.find("thigh.L"), shinL = sk.find("shin.L"), footL = sk.find("foot.L");
     int thighR = sk.find("thigh.R"), shinR = sk.find("shin.R"), footR = sk.find("foot.R");
 
     // legs first (they determine balance)
-    solveTwoBone(sk, pose, thighL, shinL, footL, g.footTargetL + Vec3{0, 0.045f, 0}, g.poleL);
-    solveTwoBone(sk, pose, thighR, shinR, footR, g.footTargetR + Vec3{0, 0.045f, 0}, g.poleR);
+    solveTwoBone(sk, pose, thighL, shinL, footL, g.footTargetL + Vec3{0, g.ankleH, 0}, g.poleL);
+    solveTwoBone(sk, pose, thighR, shinR, footR, g.footTargetR + Vec3{0, g.ankleH, 0}, g.poleR);
     solveFootFlat(sk, pose, footL);
     solveFootFlat(sk, pose, footR);
 
