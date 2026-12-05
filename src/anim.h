@@ -61,8 +61,8 @@ struct Gait {
 
         if (!st.initialized) {
             // staggered start: feet already offset, so the first step triggers early
-            st.left.plant = {hipHalfWidth, 0, params.strideLen * 0.2f};
-            st.right.plant = {-hipHalfWidth, 0, -params.strideLen * 0.2f};
+            st.left.plant = {hipHalfWidth * 0.72f, 0, params.strideLen * 0.2f};
+            st.right.plant = {-hipHalfWidth * 0.72f, 0, -params.strideLen * 0.2f};
             st.initialized = true;
         }
 
@@ -73,6 +73,7 @@ struct Gait {
 
         // per-leg logic: trigger swing when the foot trails too far behind the body
         // and the other foot is in stance
+        float footSpacing = hipHalfWidth * 0.72f;  // feet track nearer the centerline than hip width
         auto updateLeg = [&](LegStep& leg, LegStep& other, float sideSign, float phaseOffset) {
             bool otherStance = other.swingT >= 1.0f;
             if (leg.swingT >= 1.0f) {
@@ -82,7 +83,7 @@ struct Gait {
                     float noiseLat = noise1(st.time * 0.7f + phaseOffset * 13.7f) * 0.02f * gp.noiseAmp;
                     // begin swing; footfall lands ahead of the body on the step lattice
                     leg.swingFrom = leg.plant;
-                    leg.swingTo = {sideSign * hipHalfWidth + noiseLat, 0,
+                    leg.swingTo = {sideSign * footSpacing + noiseLat, 0,
                                    st.bodyPos.z + gp.strideLen * 0.55f + noiseLen};
                     leg.swingT = 0.0f;
                     leg.stepping = true;

@@ -121,7 +121,7 @@ int main() {
         IdleState idle;
         float dt = 1.0f / 30.0f;
         Pose pose;
-        for (int f = 0; f < 150; f++) {
+        for (int f = 0; f < 60; f++) {
             pose = Pose::rest(sk);
             pose.rootPos = {0, 0, 0};
             applyIdle(sk, pose, idle, dt, hipY, hipHW);
