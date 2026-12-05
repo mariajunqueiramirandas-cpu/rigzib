@@ -12,6 +12,7 @@ int main(int argc, char** argv) {
     mkdir("out/sdf", 0755);
     Proportions pr;
     float cell = argc > 1 ? (float)atof(argv[1]) : 0.008f;
+    if (!(cell > 0.001f) || !(cell < 0.1f)) { fprintf(stderr, "cell size must be in (0.001, 0.1)\n"); return 1; }
     Skeleton sk = buildBiped(pr);
 
     BodyField field = buildBodyField(sk, pr);

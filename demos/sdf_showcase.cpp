@@ -13,13 +13,13 @@ using namespace rz;
 static int g_frame = 0;
 static void emit(Framebuffer& fb) {
     char path[256];
-    snprintf(path, sizeof(path), "out/show/f%05d.ppm", g_frame++);
+    snprintf(path, sizeof(path), "out/show_sdf/f%05d.ppm", g_frame++);
     fb.savePPM(path);
 }
 
 int main() {
     mkdir("out", 0755);
-    mkdir("out/show", 0755);
+    mkdir("out/show_sdf", 0755);
     Framebuffer fb(640, 640);
 
     // ---------- segment 1: turntable of three proportion variants (coherent mesh)

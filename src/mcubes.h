@@ -17,9 +17,9 @@ inline void polygonizeField(const BodyField& field, float cellSize, Mesh& out,
     field.bounds(lo, hi);
     lo = lo - Vec3{pad, pad, pad};
     hi = hi + Vec3{pad, pad, pad};
-    int nx = std::max(8, (int)std::ceil((hi.x - lo.x) / cellSize));
-    int ny = std::max(8, (int)std::ceil((hi.y - lo.y) / cellSize));
-    int nz = std::max(8, (int)std::ceil((hi.z - lo.z) / cellSize));
+    int nx = std::max(8, (int)std::ceil((hi.x - lo.x) / cellSize) + 1);
+    int ny = std::max(8, (int)std::ceil((hi.y - lo.y) / cellSize) + 1);
+    int nz = std::max(8, (int)std::ceil((hi.z - lo.z) / cellSize) + 1);
 
     // field values at grid points
     auto gidx = [&](int x, int y, int z) { return (size_t)(z * ny + y) * nx + x; };
@@ -37,15 +37,9 @@ inline void polygonizeField(const BodyField& field, float cellSize, Mesh& out,
     // vertex dedupe along grid edges: key = min corner index * 16 + edge id within cube lattice
     // simpler: hash by quantized position of the edge endpoints pair
     std::unordered_map<uint64_t, uint32_t> vertCache;
-    auto edgeKey = [](uint64_t a, uint64_t b) {
-        return a < b ? (a << 32) | b : (b << 32) | a;
-    };
-    auto gridKey = [&](int x, int y, int z) -> uint64_t {
-        return ((uint64_t)x << 40) | ((uint64_t)y << 20) | (uint64_t)z;
-    };
-
     auto interpVert = [&](int x0, int y0, int z0, int x1, int y1, int z1) -> uint32_t {
-        uint64_t key = edgeKey(gridKey(x0, y0, z0), gridKey(x1, y1, z1));
+        uint64_t ia = (uint64_t)gidx(x0, y0, z0), ib = (uint64_t)gidx(x1, y1, z1);
+        uint64_t key = ia < ib ? (ia << 32) | ib : (ib << 32) | ia;
         auto it = vertCache.find(key);
         if (it != vertCache.end()) return it->second;
         size_t i0 = gidx(x0, y0, z0), i1 = gidx(x1, y1, z1);
@@ -127,6 +121,17 @@ inline void polygonizeField(const BodyField& field, float cellSize, Mesh& out,
                     }
                 }
             }
+
+    // winding repair: flip any triangle whose geometric normal opposes the
+    // field gradient at its centroid (the gradient always points outward)
+    for (size_t t = 0; t < out.tris.size(); t += 3) {
+        const Vec3& a = out.verts[out.tris[t]];
+        const Vec3& b = out.verts[out.tris[t + 1]];
+        const Vec3& c = out.verts[out.tris[t + 2]];
+        Vec3 gn = (b - a).cross(c - a);
+        Vec3 fg = field.grad((a + b + c) * (1.0f / 3.0f));
+        if (gn.dot(fg) < 0.0f) std::swap(out.tris[t + 1], out.tris[t + 2]);
+    }
 }
 
 // positional skin weights: inverse-power falloff over bone-segment distance,
@@ -139,8 +144,20 @@ inline void computePositionalWeights(SkinnedMesh& sm, const Skeleton& sk) {
         int child = -1;
         for (size_t c = 0; c < sk.joints.size(); c++)
             if (sk.joints[c].parent == (int)i) { child = (int)c; break; }
-        if (child < 0) continue;
-        segs.push_back({(int)i, restPosition(sk, (int)i), restPosition(sk, child)});
+        Vec3 jp = restPosition(sk, (int)i);
+        if (child < 0) {
+            // terminal joint (head, toe, hand): extend a short pseudo-segment along
+            // the parent bone direction so flesh past the joint is owned by it
+            int par = sk.joints[i].parent;
+            if (par < 0) continue;
+            Vec3 pp = restPosition(sk, par);
+            Vec3 dir = (jp - pp);
+            float L = dir.len();
+            if (L < 1e-6f) continue;
+            segs.push_back({(int)i, jp, jp + dir * 0.6f});
+            continue;
+        }
+        segs.push_back({(int)i, jp, restPosition(sk, child)});
     }
     // merge chains with multiple children: only first child counts — acceptable
     // for the biped since branching joints (clavicle children) are covered by their own segs
