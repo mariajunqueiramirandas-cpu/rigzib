@@ -27,6 +27,25 @@ inline float coherentWeight(const Vec3& p, const Vec3& jointPos,
     return w * w * (3 - 2 * w);  // smoothstep-shaped
 }
 
+
+// merge two influence sets: out = a*(1-t) + b*t, matched per bone
+inline SkinWeights::Influences mergeInfluences(const SkinWeights::Influences& a,
+                                               const SkinWeights::Influences& b, float t) {
+    SkinWeights::Influences out;
+    auto addW = [&](int bone, float w) {
+        if (bone < 0 || w <= 0) return;
+        for (int i = 0; i < 4; i++) {
+            if (out.bone[i] == bone) { out.weight[i] += w; return; }
+        }
+        for (int i = 0; i < 4; i++) {
+            if (out.bone[i] < 0) { out.bone[i] = bone; out.weight[i] = w; return; }
+        }
+    };
+    for (int i = 0; i < 4; i++) if (a.bone[i] >= 0) addW(a.bone[i], a.weight[i] * (1.0f - t));
+    for (int i = 0; i < 4; i++) if (b.bone[i] >= 0) addW(b.bone[i], b.weight[i] * t);
+    return out;
+}
+
 // recompute weights inside junction zones as a pure positional field.
 // Two passes: gather claims from all zones against the ORIGINAL weights
 // (so overlapping zones, e.g. both hips at the pelvis center, compose
@@ -148,7 +167,10 @@ inline void applyWeightCoherence(SkinnedMesh& sm, const Skeleton& sk,
             if (!any && proximalW > 1e-4f && slot < 4) {
                 out.bone[slot] = parentBone; out.weight[slot] = proximalW; slot++;
             }
-            sm.skin.perVert[v] = out;
+            // respect zone boundary fades: blend the composed field toward the
+            // original weights, or crossing out of one zone would snap the blend
+            float enforce = std::min(claims[0].enforce, claims[1].enforce);
+            sm.skin.perVert[v] = mergeInfluences(inf, out, enforce);
         }
     }
     sm.skin.normalize();
